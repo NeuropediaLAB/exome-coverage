@@ -37,6 +37,14 @@ Comprobación cruzada: el % de CDS calculado a partir de los BED reproduce la
 Tabla 1 del artículo dentro de ~1-2 pp (p. ej. SureSelect V6: 91,67 % propio vs
 91,78 % del artículo; V5: 88,23 vs 88,50; IDT xGen V1: 96,97 vs 98,71).
 
+## Despliegue
+
+- URL: https://exomecoverage.neuropedialab.org (NPM: proxy host id 29 → 192.168.0.100:8401,
+  Authelia `authelia-neuro.conf`).
+- Contenedor: `docker compose up -d --build` en este directorio (nginx:alpine sirviendo `web/`,
+  puerto 8401).
+- Repo: https://github.com/NeuropediaLAB/exome-coverage
+
 ## Regenerar y servir
 
 ```bash

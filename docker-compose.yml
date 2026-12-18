@@ -1,0 +1,17 @@
+name: exome-coverage
+
+services:
+  web:
+    image: exome-coverage-web:local
+    build: .
+    container_name: exome-coverage-web
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8401:80"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
