@@ -40,7 +40,7 @@ Tabla 1 del artículo dentro de ~1-2 pp (p. ej. SureSelect V6: 91,67 % propio vs
 ## Despliegue
 
 - URL: https://exomecoverage.neuropedialab.org (NPM: proxy host id 29 → 192.168.0.100:8401,
-  Authelia `authelia-neuro.conf`).
+  Authelia `authelia-neuro.conf` → portal `https://auth.neuropedialab.org`; el cert del vhost auth (id 1) cubre ambos dominios auth).
 - Contenedor: `docker compose up -d --build` en este directorio (nginx:alpine sirviendo `web/`,
   puerto 8401).
 - Repo: https://github.com/NeuropediaLAB/exome-coverage
