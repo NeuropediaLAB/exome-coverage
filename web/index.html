@@ -15,6 +15,8 @@
   <button data-tab="panoramica" class="active">Panorámica</button>
   <button data-tab="rendimiento">Rendimiento empírico</button>
   <button data-tab="gen">Gen / cobertura</button>
+  <button data-tab="paneles">Paneles clínicos</button>
+  <button data-tab="mibed">Mi BED</button>
   <button data-tab="cromosomas">Cromosomas</button>
   <button data-tab="metodo">Método y fuentes</button>
 </nav>
@@ -114,6 +116,54 @@
   </div>
 </section>
 
+<!-- PANELES -->
+<section class="tab" id="tab-paneles">
+  <div class="card">
+    <h2>Cobertura de un panel clínico en cada diseño de captura</h2>
+    <div class="sub">Elige un panel de PanelApp (Genomics England) o pega tu propia lista de genes. Se calcula el % del CDS canónico de esos genes incluido en la región diana de cada exoma (ponderado por bases) y cuántos genes quedan completos, parciales o sin cubrir. Equivale a la consulta por lotes de la herramienta anterior, ahora con los 17 diseños hg38 y sin depender de APIs en vivo.</div>
+    <div class="controls">
+      <input type="text" id="panel-filter" list="panel-list" placeholder="Buscar panel (p. ej. epilepsia, discapacidad intelectual…)" style="width:380px">
+      <datalist id="panel-list"></datalist>
+      <span id="panel-info" class="note"></span>
+    </div>
+    <div class="controls" style="align-items:flex-start">
+      <textarea id="panel-genes" rows="3" placeholder="…o pega símbolos génicos separados por espacio, coma o salto de línea" style="width:100%;max-width:900px"></textarea>
+    </div>
+    <div class="controls">
+      <button id="panel-run" class="btn">Calcular cobertura</button>
+      <span id="panel-warn" class="note"></span>
+    </div>
+    <div id="panel-result"></div>
+  </div>
+  <div class="card" id="panel-detail-card" style="display:none">
+    <h2>Genes del panel peor cubiertos en un diseño</h2>
+    <div class="controls">
+      <label>Diseño: <select id="panel-kit"></select></label>
+      <span id="panel-detail-info" class="note"></span>
+    </div>
+    <div class="tblwrap" style="max-height:380px"><table id="tbl-panel-genes"></table></div>
+  </div>
+</section>
+
+<!-- MI BED -->
+<section class="tab" id="tab-mibed">
+  <div class="card">
+    <h2>Comprueba tu propio diseño (BED)</h2>
+    <div class="sub">Sube el BED de tus regiones diana (o pega el texto). Todo el cálculo se hace en tu navegador contra el CDS canónico: el fichero no se envía a ningún servidor. Formato: cromosoma, inicio, fin (0-based; se acepta con o sin prefijo <code>chr</code>, y <code>.bed.gz</code>).</div>
+    <div class="controls">
+      <input type="file" id="bed-file" accept=".bed,.bed.gz,.txt,.gz">
+      <button id="bed-clear" class="btn">Limpiar</button>
+      <span id="bed-info" class="note"></span>
+    </div>
+    <details>
+      <summary class="note" style="cursor:pointer">…o pegar un BED como texto</summary>
+      <textarea id="bed-text" rows="5" placeholder="chr1	100000	100500" style="width:100%;max-width:900px"></textarea>
+      <div class="controls"><button id="bed-run" class="btn">Procesar texto</button></div>
+    </details>
+  </div>
+  <div id="bed-result"></div>
+</section>
+
 <!-- CROMOSOMAS -->
 <section class="tab" id="tab-cromosomas">
   <div class="card">
@@ -131,6 +181,8 @@
       <p><b>Cobertura de diseño (% CDS).</b> Porcentaje de bases del CDS canónico (Consensus CDS, 32,74 Mb, 19 586 genes con símbolo) incluidas en las regiones diana del BED del kit. Es una propiedad <i>del diseño</i>, no del experimento: dice qué exoma puede verse, no a qué profundidad. “±25 / ±100” repiten el cálculo sobre el CDS expandido 25/100 pb a cada lado, lo que aproxima la captura de sitios de splicing próximos.</p>
       <p><b>Profundidad y captura empírica.</b> Proceden de las Tablas 1-2 de NAR Genomics &amp; Bioinformatics 2025 (lqaf115): 11 kits, 10 muestras por kit, todas downsampleadas a 40M reads. La profundidad es la media de reads por base sobre la diana; la captura a 10×/20× es el % de bases que alcanza esa profundidad. Fold-80 es la penalización de uniformidad (menor = mejor).</p>
       <p><b>Consenso (“core”).</b> Intersección de las regiones diana de todos los diseños de exoma completo sobre el CDS canónico. Un gen ausente de ese núcleo depende del kit elegido.</p>
+      <p><b>Paneles clínicos.</b> Los genes de un panel de PanelApp (Genomics England) o de una lista propia se buscan en el CDS canónico y se pondera la cobertura de diseño de cada exoma por bases del gen; se cuentan los genes con CDS 100 %, parcial o sin cubrir. Los símbolos deben ser HGNC en mayúsculas; los genes sin CDS canónico se omiten.</p>
+      <p><b>Mi BED.</b> El BED se procesa íntegramente en el navegador (no se sube a ningún servidor): se fusionan sus intervalos y se intersecan con los intervalos CDS fusionados por gen; el % de CDS se calcula con el mismo denominador que los diseños comerciales, por lo que la comparación es directa. Es cobertura de diseño, no profundidad.</p>
       <p><b>Aviso.</b> Los BED son los publicados por AstraZeneca-NGS/reference_data (hg38) y pueden no coincidir exactamente con la versión comercial vigente del kit. La cobertura de diseño no modela sesgos de GC, complejidad de secuencia ni homología; los datos empíricos del NAR sí los incluyen, pero a una profundidad fija de 40M reads.</p>
     </div>
   </div>
@@ -141,7 +193,7 @@
   <div class="card">
     <h2>Reproducibilidad</h2>
     <div class="note">
-      <p>Generado con <code>scripts/build_data.py</code> a partir de los ficheros en <code>data/raw/</code>. Salida: <code>web/data/exome_data.json</code> y <code>web/data/genes_data.json</code>.</p>
+      <p>Generado con <code>scripts/build_data.py</code> y <code>scripts/build_extras.py</code> a partir de los ficheros en <code>data/raw/</code>. Salida: <code>web/data/exome_data.json</code>, <code>genes_data.json</code>, <code>cds_intervals.json</code> y <code>panels.json</code> (PanelApp GEL).</p>
     </div>
   </div>
 </section>

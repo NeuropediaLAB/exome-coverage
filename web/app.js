@@ -59,6 +59,8 @@ function initTabs() {
       if (b.dataset.tab === 'rendimiento') renderEmpirical();
       if (b.dataset.tab === 'cromosomas') renderHeat();
       if (b.dataset.tab === 'gen') { ensureGeneList(); renderGene(); renderMissing(); }
+      if (b.dataset.tab === 'paneles') initPaneles();
+      if (b.dataset.tab === 'mibed') initMiBed();
     });
   });
 }
@@ -361,6 +363,338 @@ function renderMissing() {
   const rows = arr.slice(0, n).map((x) => `<tr><td>${esc(x.g)}</td><td>${G.cds_bp[x.i].toLocaleString('es')}</td><td>${x.p} %</td>
     <td><div class="track" style="height:10px;background:#101720;border-radius:3px;overflow:hidden"><div style="width:${x.p}%;height:100%;background:#ffb454"></div></div></td></tr>`).join('');
   $('#tbl-missing').innerHTML = `<thead><tr><th>Gen</th><th>CDS (pb)</th><th>Cobertura</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+// ------------------------------------------------------------------ paneles clinicos
+let P = null, C = null, GENE_IDX = null;
+
+function geneIndex() {
+  if (!GENE_IDX) GENE_IDX = new Map(G.genes.map((g, i) => [g, i]));
+  return GENE_IDX;
+}
+function ensurePanels() {
+  if (P) return Promise.resolve(P);
+  return fetch('data/panels.json').then((r) => r.json()).then((d) => {
+    P = d;
+    $('#panel-list').innerHTML = P.panels.map((p) =>
+      `<option value="${esc(p.name)}">${p.n_cds} genes en CDS · ${esc(p.group || 'sin grupo')}</option>`).join('');
+    return P;
+  });
+}
+function ensureCds() {
+  if (C) return Promise.resolve(C);
+  return fetch('data/cds_intervals.json').then((r) => r.json()).then((d) => { C = d; return C; });
+}
+let panelesInit = false;
+function initPaneles() {
+  ensurePanels();
+  if (panelesInit) return;
+  panelesInit = true;
+  $('#panel-filter').addEventListener('change', onPanelFilter);
+  $('#panel-filter').addEventListener('input', onPanelFilter);
+  $('#panel-run').addEventListener('click', runPanel);
+  $('#panel-kit').addEventListener('change', renderPanelGenes);
+  $('#panel-genes').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runPanel(); });
+}
+function panelGenesFromText(txt) {
+  const idx = geneIndex();
+  const seen = new Set(), found = [], missing = [];
+  txt.split(/[\s,;]+/).filter(Boolean).forEach((t) => {
+    const s = t.toUpperCase();
+    if (seen.has(s)) return; seen.add(s);
+    if (idx.has(s)) found.push(idx.get(s)); else missing.push(s);
+  });
+  return { found, missing };
+}
+function computePanelCoverage(found) {
+  const bp = found.map((i) => G.cds_bp[i]);
+  const total = bp.reduce((a, b) => a + b, 0);
+  return G.kits.map((k) => {
+    const pct = G.pct[k];
+    let w = 0, c100 = 0, c0 = 0, cpart = 0;
+    found.forEach((gi, j) => {
+      const p = pct[gi];
+      w += bp[j] * p;
+      if (p >= 100) c100++; else if (p <= 0) c0++; else cpart++;
+    });
+    return { kit: k, pct: total ? w / total : 0, c100, cpart, c0 };
+  }).sort((a, b) => b.pct - a.pct);
+}
+
+function runPanel() {
+  const txt = $('#panel-genes').value.trim();
+  const warn = $('#panel-warn');
+  const res = $('#panel-result');
+  if (!txt) {
+    const p = P ? P.panels.find((x) => x.name === $('#panel-filter').value.trim()) : null;
+    if (p) { $('#panel-genes').value = p.g.map((i) => G.genes[i]).join(' '); return runPanel(); }
+    warn.textContent = 'Selecciona un panel de la lista o pega genes.';
+    return;
+  }
+  const { found, missing } = panelGenesFromText(txt);
+  warn.textContent = '';
+  if (!found.length) {
+    res.innerHTML = '<div class="note">Ninguno de los genes está en el CDS canónico. Revisa los símbolos (se usan símbolos HGNC mayúsculas).</div>';
+    $('#panel-detail-card').style.display = 'none';
+    return;
+  }
+  const totalBp = found.reduce((a, gi) => a + G.cds_bp[gi], 0);
+  const rows = computePanelCoverage(found);
+  $('#panel-info').innerHTML = `<b>${found.length}</b> genes en CDS · ${totalBp.toLocaleString('es')} pb` +
+    (missing.length ? ` · <span style="color:#ffb454">${missing.length} no reconocidos: ${missing.slice(0, 8).map(esc).join(', ')}${missing.length > 8 ? '…' : ''}</span>` : '');
+  res.innerHTML = `<div class="note" style="margin:10px 0 6px">% del CDS del panel incluido en la diana (ponderado por bases) y genes en 100 % / parcial / 0 %.</div>` +
+    `<div class="genebars wide">` + rows.map((r) => {
+      const c = r.pct >= 99.9 ? '#3ddc97' : r.pct >= 90 ? '#8fd16a' : r.pct >= 70 ? '#ffb454' : '#f06292';
+      return `<div class="gb" title="${esc(r.kit)}">
+        <div class="name" style="color:${colorFor(D.kits.find((k) => k.id === r.kit).vendor)}">● <span style="color:#e6edf3">${esc(shortId(r.kit))}</span></div>
+        <div class="track"><div class="fill" style="width:${r.pct.toFixed(1)}%;background:${c}"></div></div>
+        <div class="val">${r.pct.toFixed(1)} % <span class="note" style="font-size:11px">${r.c100}/${r.cpart}/${r.c0}</span></div></div>`;
+    }).join('') + '</div>';
+  // detalle por gen para el peor diseño
+  const sel = $('#panel-kit');
+  const prev = sel.value;
+  const whole = rows.filter((r) => D.kits.find((k) => k.id === r.kit).is_whole_exome);
+  sel.innerHTML = whole.map((r) => `<option value="${r.kit}">${esc(D.kits.find((k) => k.id === r.kit).kit)}</option>`).join('');
+  sel.value = whole.some((r) => r.kit === prev) ? prev : whole[whole.length - 1].kit;
+  $('#panel-detail-card').style.display = '';
+  $('#panel-detail-card').dataset.found = JSON.stringify(found);
+  renderPanelGenes();
+}
+function renderPanelGenes() {
+  const found = JSON.parse($('#panel-detail-card').dataset.found || '[]');
+  const kit = $('#panel-kit').value;
+  const pct = G.pct[kit];
+  const arr = found.map((gi) => ({ g: G.genes[gi], bp: G.cds_bp[gi], p: pct[gi] })).sort((a, b) => a.p - b.p || a.g.localeCompare(b.g));
+  const bad = arr.filter((x) => x.p < 100);
+  $('#panel-detail-info').textContent = `${bad.length} de ${arr.length} genes con cobertura < 100 % en este diseño`;
+  $('#tbl-panel-genes').innerHTML = `<thead><tr><th>Gen</th><th>CDS (pb)</th><th>Cobertura</th><th></th></tr></thead><tbody>` +
+    bad.map((x) => `<tr><td><a href="#" data-g="${esc(x.g)}">${esc(x.g)}</a></td><td>${x.bp.toLocaleString('es')}</td><td>${x.p} %</td>
+      <td><div class="track" style="height:10px;background:#101720;border-radius:3px;overflow:hidden"><div style="width:${x.p}%;height:100%;background:${x.p === 0 ? '#ff6b6b' : '#ffb454'}"></div></div></td></tr>`).join('') + '</tbody>';
+  $('#tbl-panel-genes').querySelectorAll('a[data-g]').forEach((a) => a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    $$('#tabs button').find((b) => b.dataset.tab === 'gen').click();
+    $('#gene-input').value = a.dataset.g;
+    renderGene();
+  }));
+}
+function onPanelFilter() {
+  if (!P) return;
+  const v = $('#panel-filter').value.trim();
+  const p = P.panels.find((x) => x.name === v);
+  if (p) {
+    $('#panel-genes').value = p.g.map((i) => G.genes[i]).join(' ');
+    $('#panel-info').innerHTML = `<b>${esc(p.name)}</b> · PanelApp v${esc(p.version)} · ${esc(p.group || '')} · ${p.n_cds} genes en CDS (${p.n_panel} en el panel)`;
+    runPanel();
+  }
+}
+
+// ------------------------------------------------------------------ mi BED
+let BED = null;  // {merged, n, skipped, targetBp, cov...}
+
+function normChrom(c) {
+  c = String(c).replace(/^chr/i, '');
+  if (c === 'M' || c === 'MT') return 'chrM';
+  const up = c.toUpperCase();
+  if (/^\d+$/.test(up) || up === 'X' || up === 'Y') return 'chr' + up;
+  return 'chr' + c;
+}
+function parseBedText(txt) {
+  const byc = {};
+  let n = 0, used = 0, skipped = 0;
+  for (const line of txt.split(/\r?\n/)) {
+    if (!line.trim() || line[0] === '#' || line.startsWith('track') || line.startsWith('browser')) continue;
+    const f = line.split(/\s+/);
+    if (f.length < 3) { skipped++; continue; }
+    const c = normChrom(f[0]);
+    if (!CHROMS.includes(c)) { skipped++; continue; }
+    const s = parseInt(f[1], 10), e = parseInt(f[2], 10);
+    if (!(e > s) || s < 0) { skipped++; continue; }
+    (byc[c] = byc[c] || []).push([s, e]);
+    n++;
+  }
+  const merged = {};
+  for (const c in byc) {
+    const iv = byc[c].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [iv[0].slice()];
+    for (let i = 1; i < iv.length; i++) {
+      const last = out[out.length - 1];
+      if (iv[i][0] <= last[1]) { if (iv[i][1] > last[1]) last[1] = iv[i][1]; }
+      else out.push(iv[i].slice());
+    }
+    merged[c] = out;
+    used += out.reduce((a, x) => a + (x[1] - x[0]), 0);
+  }
+  return { merged, n, used, skipped };
+}
+function computeBedCoverage(merged) {
+  const cov = new Float64Array(C.bp.length);
+  const chromCov = {}, chromTot = {};
+  let totalCov = 0, totalBp = 0;
+  for (const c of CHROMS) {
+    const flat = C.chroms[c];
+    if (!flat || !flat.length) continue;
+    const bed = merged[c] || [];
+    let j = 0, cv = 0, tot = 0;
+    for (let k = 0; k < flat.length; k += 3) {
+      const s = flat[k], e = flat[k + 1], gi = flat[k + 2];
+      while (j < bed.length && bed[j][1] <= s) j++;
+      let m = j, o = 0;
+      while (m < bed.length && bed[m][0] < e) {
+        const a = Math.max(s, bed[m][0]), b = Math.min(e, bed[m][1]);
+        if (b > a) o += b - a;
+        if (bed[m][1] >= e) break;
+        m++;
+      }
+      cov[gi] += o; cv += o; tot += e - s;
+    }
+    chromCov[c] = cv; chromTot[c] = tot; totalCov += cv; totalBp += tot;
+  }
+  return { cov, chromCov, chromTot, totalCov, totalBp };
+}
+function genePct(i) { return C.bp[i] ? 100 * BED.r.cov[i] / C.bp[i] : 0; }
+
+function renderBed() {
+  const res = $('#bed-result');
+  if (!BED) { res.innerHTML = ''; return; }
+  const pctTot = 100 * BED.r.totalCov / BED.r.totalBp;
+  const gp = new Float64Array(C.bp.length);
+  let c100 = 0, c0 = 0, cpart = 0;
+  for (let i = 0; i < gp.length; i++) {
+    gp[i] = genePct(i);
+    if (!C.bp[i]) continue;
+    if (gp[i] >= 99.5) c100++; else if (gp[i] <= 0) c0++; else cpart++;
+  }
+  BED.gp = gp;
+  const kits = D.kits.filter((k) => k.is_whole_exome).map((k) => ({ id: k.id, label: k.kit, pct: k.design_ccds_pct, vendor: k.vendor }))
+    .concat([{ id: '__bed', label: 'Tu BED', pct: pctTot, vendor: '__bed' }])
+    .sort((a, b) => b.pct - a.pct);
+  const bars = kits.map((k) => {
+    const me = k.id === '__bed';
+    const c = me ? '#ffd166' : (k.pct >= 99 ? '#8fd16a' : k.pct >= 95 ? '#ffb454' : '#f06292');
+    return `<div class="gb" title="${esc(k.label)}"><div class="name" style="color:${me ? '#ffd166' : colorFor(k.vendor)}">● <span style="color:${me ? '#ffd166' : '#e6edf3'};${me ? 'font-weight:700' : ''}">${me ? 'Tu BED' : esc(shortId(k.id))}</span></div>
+      <div class="track"><div class="fill" style="width:${k.pct.toFixed(2)}%;background:${c}"></div></div>
+      <div class="val">${k.pct.toFixed(2)} %</div></div>`;
+  }).join('');
+  // peores genes
+  const arr = [];
+  for (let i = 0; i < gp.length; i++) if (C.bp[i]) arr.push(i);
+  arr.sort((a, b) => gp[a] - gp[b] || G.genes[a].localeCompare(G.genes[b]));
+  const worst = arr.slice(0, 50);
+  const chroms = CHROMS.map((c) => {
+    const f = (BED.r.chromCov[c] || 0) / (BED.r.chromTot[c] || 1);
+    return `<span class="chip" title="${c}: ${(f * 100).toFixed(2)} % del CDS" style="background:${heatColor(f)};color:#0f1419">${c.replace('chr', '')} <b>${Math.round(f * 100)}</b></span>`;
+  }).join('');
+  res.innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><div class="v">${pctTot.toFixed(2).replace('.', ',')} %</div><div class="l">CDS canónico cubierto por tu BED</div></div>
+    <div class="kpi"><div class="v">${(BED.used / 1e6).toFixed(2).replace('.', ',')} Mb</div><div class="l">tamaño de tu región diana (${BED.n.toLocaleString('es')} intervalos)</div></div>
+    <div class="kpi"><div class="v">${c100}</div><div class="l">genes con CDS 100 % (parciales: ${cpart} · 0 %: ${c0})</div></div>
+  </div>
+  <div class="card">
+    <h2>Tu BED frente a los exomas completos</h2>
+    <div class="sub">% del CDS canónico (${(C.bp.reduce((a, b) => a + b, 0) / 1e6).toFixed(2)} Mb) incluido en la región diana. Mismo cálculo para todos.</div>
+    <div class="genebars wide">${bars}</div>
+  </div>
+  <div class="row">
+    <div class="col card">
+      <h2>Por cromosoma</h2>
+      <div class="sub">% del CDS del cromosoma cubierto por tu BED.</div>
+      <div class="chips">${chroms}</div>
+    </div>
+    <div class="col card">
+      <h2>Genes peor cubiertos (50)</h2>
+      <div class="tblwrap" style="max-height:300px"><table id="tbl-bed-genes"><thead><tr><th>Gen</th><th>CDS (pb)</th><th>Cobertura</th><th></th></tr></thead><tbody>
+      ${worst.map((i) => `<tr><td><a href="#" data-gi="${i}">${esc(G.genes[i])}</a></td><td>${C.bp[i].toLocaleString('es')}</td><td>${gp[i].toFixed(1)} %</td>
+        <td><div class="track" style="height:10px;background:#101720;border-radius:3px;overflow:hidden"><div style="width:${gp[i]}%;height:100%;background:${gp[i] <= 0 ? '#ff6b6b' : '#ffb454'}"></div></div></td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  </div>
+  <div class="card" id="bed-exons" style="display:none"></div>`;
+  res.querySelectorAll('a[data-gi]').forEach((a) => a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    renderBedExons(parseInt(a.dataset.gi, 10));
+  }));
+}
+function renderBedExons(gi) {
+  const box = $('#bed-exons');
+  const ex = [];
+  for (const c of CHROMS) {
+    const flat = C.chroms[c]; if (!flat) continue;
+    const bed = BED.merged[c] || [];
+    for (let k = 0; k < flat.length; k += 3) {
+      if (flat[k + 2] !== gi) continue;
+      const s = flat[k], e = flat[k + 1];
+      let cov = 0;
+      for (const [bs, be] of bed) { if (bs >= e) break; const a = Math.max(s, bs), b = Math.min(e, be); if (b > a) cov += b - a; }
+      ex.push({ c, s, e, cov, pct: 100 * cov / (e - s) });
+    }
+  }
+  box.style.display = '';
+  box.innerHTML = `<h2>${esc(G.genes[gi])} · exones del CDS canónico (${ex.length})</h2>
+    <div class="sub">Cada fila es un intervalo CDS fusionado del gen; barra = fracción cubierta por tu BED.</div>
+    <div class="tblwrap" style="max-height:360px"><table><thead><tr><th>Región</th><th>Longitud</th><th>Cubierto</th><th>%</th><th></th></tr></thead><tbody>
+    ${ex.map((x) => `<tr><td>${x.c}:${x.s.toLocaleString('es')}-${x.e.toLocaleString('es')}</td><td>${x.e - x.s} pb</td><td>${x.cov} pb</td><td>${x.pct.toFixed(0)} %</td>
+      <td style="width:140px"><div class="track" style="height:10px;background:#101720;border-radius:3px;overflow:hidden"><div style="width:${x.pct}%;height:100%;background:${x.pct >= 99.5 ? '#3ddc97' : x.pct > 0 ? '#ffb454' : '#ff6b6b'}"></div></div></td></tr>`).join('')}
+    </tbody></table></div>`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function processBedText(txt, label) {
+  const info = $('#bed-info');
+  info.textContent = 'Calculando…';
+  await ensureCds();
+  // ceder un frame para pintar el mensaje
+  await new Promise((r) => setTimeout(r, 10));
+  const t0 = performance.now();
+  const parsed = parseBedText(txt);
+  if (!parsed.n) { info.textContent = 'No se ha reconocido ningún intervalo (formato: cromosoma inicio fin).'; return; }
+  const r = computeBedCoverage(parsed.merged);
+  BED = Object.assign({}, parsed, { r });
+  const ms = Math.round(performance.now() - t0);
+  info.textContent = `${label || 'BED'} · ${parsed.n.toLocaleString('es')} intervalos leídos` +
+    (parsed.skipped ? ` · ${parsed.skipped} líneas omitidas` : '') + ` · calculado en ${ms} ms (en local)`;
+  renderBed();
+}
+function readBedFile(file) {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.gz')) {
+    if (!('DecompressionStream' in window)) { $('#bed-info').textContent = 'Este navegador no descomprime .gz; descomprime el BED y vuelve a subirlo.'; return; }
+    const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const chunks = [];
+    const pump = () => reader.read().then(({ done, value }) => {
+      if (done) {
+        const txt = new TextDecoder().decode(concat(chunks));
+        processBedText(txt, file.name);
+        return;
+      }
+      chunks.push(value);
+      pump();
+    });
+    pump();
+  } else {
+    file.text().then((txt) => processBedText(txt, file.name));
+  }
+}
+function concat(chunks) {
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+let miBedInit = false;
+function initMiBed() {
+  if (miBedInit) return;
+  miBedInit = true;
+  ensureCds();
+  const inp = $('#bed-file');
+  inp.addEventListener('change', () => { if (inp.files && inp.files[0]) readBedFile(inp.files[0]); });
+  $('#bed-run').addEventListener('click', () => {
+    const txt = $('#bed-text').value;
+    if (txt.trim()) processBedText(txt, 'BED pegado');
+  });
+  $('#bed-clear').addEventListener('click', () => {
+    BED = null; inp.value = ''; $('#bed-text').value = ''; $('#bed-info').textContent = ''; $('#bed-result').innerHTML = '';
+  });
 }
 
 // ------------------------------------------------------------------ cromosomas
