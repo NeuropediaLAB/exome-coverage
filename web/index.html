@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exomas comerciales · cobertura y profundidad</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Exomas comerciales · <span>cobertura y profundidad</span></h1>
+  <p id="subtitle">Comparativa de diseños de captura y rendimiento empírico sobre GRCh38 · datos públicos</p>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="panoramica" class="active">Panorámica</button>
+  <button data-tab="rendimiento">Rendimiento empírico</button>
+  <button data-tab="gen">Gen / cobertura</button>
+  <button data-tab="cromosomas">Cromosomas</button>
+  <button data-tab="metodo">Método y fuentes</button>
+</nav>
+<main>
+
+<!-- PANORAMICA -->
+<section class="tab active" id="tab-panoramica">
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="kpi-kits">–</div><div class="l">diseños de captura analizados</div></div>
+    <div class="kpi"><div class="v" id="kpi-cds">–</div><div class="l">CDS canónico de referencia (GRCh38)</div></div>
+    <div class="kpi"><div class="v" id="kpi-core">–</div><div class="l">CDS cubierto por <b>todos</b> los exomas completos</div></div>
+    <div class="kpi"><div class="v" id="kpi-emp">–</div><div class="l">kits con datos empíricos (NAR 2025)</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Cobertura de diseño frente al tamaño de la región diana</h2>
+    <div class="sub">Cada punto es un diseño. Eje Y: % del CDS canónico (32,7 Mb) incluido en las regiones diana del BED. Eje X (log): tamaño total de la diana en Mb. Pasa el ratón para detalle; clic para resaltar en la tabla.</div>
+    <div class="controls">
+      <label><input type="checkbox" id="onlywhole" checked> Solo exomas completos (≥ 50 % del CDS)</label>
+      <span id="pan-warn" class="note"></span>
+    </div>
+    <div class="chart-box"><div id="chart-scatter"></div></div>
+    <div class="legend" id="legend-vendors"></div>
+  </div>
+
+  <div class="card">
+    <h2>Tabla de diseños</h2>
+    <div class="sub">Columnas calculadas intersectando cada BED con el CDS canónico; “±25” y “±100” evalúan el CDS con ese padding. Las columnas NAR están enlazadas cuando el diseño coincide con el kit del artículo.</div>
+    <div class="tblwrap"><table id="tbl-designs"></table></div>
+  </div>
+</section>
+
+<!-- RENDIMIENTO -->
+<section class="tab" id="tab-rendimiento">
+  <div class="card">
+    <h2>Captura empírica a profundidad fija · NAR Genomics &amp; Bioinformatics 2025</h2>
+    <div class="sub">Media de 10 muestras por kit, todas reducidas a 40 000 000 de reads. “Captura” = % de bases con al menos la profundidad indicada.</div>
+    <div class="controls">
+      <label>Profundidad:
+        <select id="emp-depth"><option value="10">10×</option><option value="20" selected>20×</option></select>
+      </label>
+      <label>Región:
+        <select id="emp-region">
+          <option value="target">Solo diana del kit</option>
+          <option value="target25">Diana ±25 pb</option>
+          <option value="target100">Diana ±100 pb</option>
+          <option value="ccds">CCDS</option>
+          <option value="ccds25" selected>CCDS ±25 pb</option>
+        </select>
+      </label>
+    </div>
+    <div class="chart-box"><div id="chart-empbars"></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col card">
+      <h2>Profundidad media vs. uniformidad</h2>
+      <div class="sub">X: profundidad media sobre la diana (×). Y: Fold-80 base penalty (menor = mejor uniformidad). Tamaño del punto: tamaño de la diana.</div>
+      <div class="chart-box"><div id="chart-emp-scatter"></div></div>
+    </div>
+    <div class="col card">
+      <h2>Diseño vs. captura real sobre CCDS</h2>
+      <div class="sub">X: % de CCDS incluido en el diseño (Tabla 1 del artículo). Y: % de CCDS capturado a 20× con 40M reads.</div>
+      <div class="chart-box"><div id="chart-emp-design"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Tabla empírica completa</h2>
+    <div class="sub">Tablas 1 y 2 del artículo. Fold-80: sobrecarga de secuenciación necesaria para que el 80 % de las bases alcance la profundidad media.</div>
+    <div class="tblwrap"><table id="tbl-emp"></table></div>
+  </div>
+</section>
+
+<!-- GEN -->
+<section class="tab" id="tab-gen">
+  <div class="card">
+    <h2>Cobertura de un gen en cada diseño de captura</h2>
+    <div class="sub">Escribe un símbolo génico (p. ej. <b>DMD</b>, <b>SCN2A</b>, <b>FBN1</b>, <b>MECP2</b>) o elige de la lista. Se muestra el % de bases del CDS canónico de ese gen incluidas en la diana de cada exoma.</div>
+    <div class="controls">
+      <input type="text" id="gene-input" list="gene-list" placeholder="Símbolo génico…" style="width:220px">
+      <datalist id="gene-list"></datalist>
+      <span id="gene-info" class="note"></span>
+    </div>
+    <div class="genebars" id="gene-bars"></div>
+  </div>
+
+  <div class="card">
+    <h2>Genes con menor cobertura en un kit</h2>
+    <div class="sub">Lista de genes ordenados por % de CDS cubierto (ascendente) para el diseño seleccionado.</div>
+    <div class="controls">
+      <label>Diseño: <select id="missing-kit"></select></label>
+      <label>Mostrar: <select id="missing-n"><option value="20">20 peores</option><option value="50" selected>50 peores</option><option value="100">100 peores</option></select></label>
+      <span id="missing-summary" class="note"></span>
+    </div>
+    <div class="tblwrap" style="max-height:360px"><table id="tbl-missing"></table></div>
+  </div>
+</section>
+
+<!-- CROMOSOMAS -->
+<section class="tab" id="tab-cromosomas">
+  <div class="card">
+    <h2>% de CDS cubierto por cromosoma</h2>
+    <div class="sub">Filas: diseños. Columnas: cromosomas (chrM omitido). El color va de rojo (&lt;70 %) a verde (100 %). Ratón para el valor exacto.</div>
+    <div class="chart-box"><div id="chart-heat"></div></div>
+  </div>
+</section>
+
+<!-- METODO -->
+<section class="tab" id="tab-metodo">
+  <div class="card">
+    <h2>Qué mide cada cosa</h2>
+    <div class="note">
+      <p><b>Cobertura de diseño (% CDS).</b> Porcentaje de bases del CDS canónico (Consensus CDS, 32,74 Mb, 19 586 genes con símbolo) incluidas en las regiones diana del BED del kit. Es una propiedad <i>del diseño</i>, no del experimento: dice qué exoma puede verse, no a qué profundidad. “±25 / ±100” repiten el cálculo sobre el CDS expandido 25/100 pb a cada lado, lo que aproxima la captura de sitios de splicing próximos.</p>
+      <p><b>Profundidad y captura empírica.</b> Proceden de las Tablas 1-2 de NAR Genomics &amp; Bioinformatics 2025 (lqaf115): 11 kits, 10 muestras por kit, todas downsampleadas a 40M reads. La profundidad es la media de reads por base sobre la diana; la captura a 10×/20× es el % de bases que alcanza esa profundidad. Fold-80 es la penalización de uniformidad (menor = mejor).</p>
+      <p><b>Consenso (“core”).</b> Intersección de las regiones diana de todos los diseños de exoma completo sobre el CDS canónico. Un gen ausente de ese núcleo depende del kit elegido.</p>
+      <p><b>Aviso.</b> Los BED son los publicados por AstraZeneca-NGS/reference_data (hg38) y pueden no coincidir exactamente con la versión comercial vigente del kit. La cobertura de diseño no modela sesgos de GC, complejidad de secuencia ni homología; los datos empíricos del NAR sí los incluyen, pero a una profundidad fija de 40M reads.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Fuentes</h2>
+    <div class="note" id="sources"></div>
+  </div>
+  <div class="card">
+    <h2>Reproducibilidad</h2>
+    <div class="note">
+      <p>Generado con <code>scripts/build_data.py</code> a partir de los ficheros en <code>data/raw/</code>. Salida: <code>web/data/exome_data.json</code> y <code>web/data/genes_data.json</code>.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+<div class="tooltip" id="tooltip"></div>
+<script src="app.js"></script>
+</body>
+</html>
